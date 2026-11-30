@@ -178,6 +178,13 @@ namespace PlanetX_Basic {
     const APDS9960_AICLEAR = 0xE7
     const SMR2016_ADDR = 0x43
     const SMR2020_ADDR = 0x42 // ADDR is pulled low on the revised SMR2020 module.
+    // SMR2020 white-card detection uses raw channel ratios and a minimum clear level.
+    const SMR2020_WHITE_RG_MIN = 0.45
+    const SMR2020_WHITE_RG_MAX = 0.70
+    const SMR2020_WHITE_BG_MIN = 1.10
+    const SMR2020_WHITE_BG_MAX = 1.65
+    const SMR2020_WHITE_CLEAR_MIN = 2000
+    const SMR2020_WHITE_HUE = 180
     let color_first_init = false
     let color_new_init = false
     let color_smr_addr = SMR2016_ADDR
@@ -2078,6 +2085,16 @@ namespace PlanetX_Basic {
         }
         return Math.round(retemp * 100) / 100
     }
+    function isSmr2020White(r: number, g: number, b: number, c: number): boolean {
+        if (g <= 0 || c < SMR2020_WHITE_CLEAR_MIN) {
+            return false
+        }
+        let redToGreen = r / g
+        let blueToGreen = b / g
+        return redToGreen >= SMR2020_WHITE_RG_MIN && redToGreen <= SMR2020_WHITE_RG_MAX
+            && blueToGreen >= SMR2020_WHITE_BG_MIN && blueToGreen <= SMR2020_WHITE_BG_MAX
+    }
+
     //% blockId=apds9960_readcolor block="Color sensor IIC port color HUE(0~360)"
     //% subcategory=Sensor group="IIC Port"
     export function readColor(): number {
@@ -2086,6 +2103,7 @@ namespace PlanetX_Basic {
         let r = 0
         let g = 0
         let b = 0
+        let smr2020White = false
         let temp_c = 0
         let temp_r = 0
         let temp_g = 0
@@ -2122,6 +2140,7 @@ namespace PlanetX_Basic {
             r = i2cread_color(color_smr_addr, 0xA0) + i2cread_color(color_smr_addr, 0xA1) * 256;
             g = i2cread_color(color_smr_addr, 0xA2) + i2cread_color(color_smr_addr, 0xA3) * 256;
             b = i2cread_color(color_smr_addr, 0xA4) + i2cread_color(color_smr_addr, 0xA5) * 256;
+            smr2020White = color_smr_addr == SMR2020_ADDR && isSmr2020White(r, g, b, c)
 
             if (color_smr_addr == 0x43) {
                 r *= 1.3 * 0.47 * 0.83
@@ -2209,7 +2228,10 @@ namespace PlanetX_Basic {
         b = b * 255 / avg;
         //let hue = rgb2hue(r, g, b);
         let hue = rgb2hsl(r, g, b)
-        if (color_new_init == true && hue >= 180 && hue <= 201 && temp_c >= 6000 && (temp_b - temp_g) < 1000 || (temp_r > 4096 && temp_g > 4096 && temp_b > 4096)) {
+        // Detect SMR2020 white before relying on hue, which varies across modules.
+        if (smr2020White) {
+            hue = SMR2020_WHITE_HUE
+        } else if (color_new_init == true && hue >= 180 && hue <= 201 && temp_c >= 6000 && (temp_b - temp_g) < 1000 || (temp_r > 4096 && temp_g > 4096 && temp_b > 4096)) {
             temp_c = Math.map(temp_c, 0, 15000, 0, 13000);
             hue = 180 + (13000 - temp_c) / 1000.0;
         }

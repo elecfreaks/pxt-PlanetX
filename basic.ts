@@ -2069,16 +2069,16 @@ namespace PlanetX_Basic {
             if (bank == 0) this.paj7620WriteReg(0xEF, 0);
             else if (bank == 1) this.paj7620WriteReg(0xEF, 1);
         }
-        private paj7620Init() {
-            let temp = 0;
+        private paj7620Init(): boolean {
             this.paj7620SelectBank(0);
-            temp = this.paj7620ReadReg(0);
-            if (temp == 0x20) {
-                for (let i = 0; i < 438; i += 2) {
-                    this.paj7620WriteReg(initRegisterArray[i], initRegisterArray[i + 1]);
-                }
+            if (this.paj7620ReadReg(0) != 0x20) {
+                return false;
+            }
+            for (let i = 0; i < initRegisterArray.length; i += 2) {
+                this.paj7620WriteReg(initRegisterArray[i], initRegisterArray[i + 1]);
             }
             this.paj7620SelectBank(0);
+            return this.paj7620ReadReg(0) == 0x20;
         }
         init(): boolean {
             if (!this.paj7620Init()) {
@@ -2139,10 +2139,12 @@ namespace PlanetX_Basic {
         if (gesturePollingStarted) {
             return;
         }
+        // Claim the single worker before any pause can yield to another handler.
         gesturePollingStarted = true;
         control.inBackground(() => {
+            // Retry in the background so a missing sensor cannot block startup.
             while (!paj7620.init()) {
-                basic.pause(200);
+                basic.pause(500);
             }
             while (true) {
                 const gesture = paj7620.read();
@@ -2150,16 +2152,9 @@ namespace PlanetX_Basic {
                     lastGesture = gesture;
                     control.raiseEvent(gestureEventId, lastGesture);
                 }
-                basic.pause(200);
+                basic.pause(100);
             }
         })
-    }
-
-    //% blockId= gesture_create_event block="onGestureInit"
-    //% gesture.fieldEditor="gridpicker" gesture.fieldOptions.columns=3
-    //% subcategory=Sensor group="IIC Port"
-    function onGestureInit() {
-        paj7620.init();
     }
 
     //% deprecated=true

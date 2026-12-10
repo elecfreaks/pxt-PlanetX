@@ -176,8 +176,18 @@ namespace PlanetX_Basic {
     const APDS9960_BDATAH = 0x9B
     const APDS9960_GCONF4 = 0xAB
     const APDS9960_AICLEAR = 0xE7
+    const SMR2016_ADDR = 0x43
+    const SMR2020_ADDR = 0x42 // ADDR is pulled low on the revised SMR2020 module.
+    // SMR2020 white-card detection uses raw channel ratios and a minimum clear level.
+    const SMR2020_WHITE_RG_MIN = 0.45
+    const SMR2020_WHITE_RG_MAX = 0.70
+    const SMR2020_WHITE_BG_MIN = 1.10
+    const SMR2020_WHITE_BG_MAX = 1.65
+    const SMR2020_WHITE_CLEAR_MIN = 2000
+    const SMR2020_WHITE_HUE = 180
     let color_first_init = false
     let color_new_init = false
+    let color_smr_addr = SMR2016_ADDR
 
     let __dht11_last_read_time = 0;
     let __temperature: number = 0
@@ -2185,6 +2195,16 @@ namespace PlanetX_Basic {
         }
         return Math.round(retemp * 100) / 100
     }
+    function isSmr2020White(r: number, g: number, b: number, c: number): boolean {
+        if (g <= 0 || c < SMR2020_WHITE_CLEAR_MIN) {
+            return false
+        }
+        let redToGreen = r / g
+        let blueToGreen = b / g
+        return redToGreen >= SMR2020_WHITE_RG_MIN && redToGreen <= SMR2020_WHITE_RG_MAX
+            && blueToGreen >= SMR2020_WHITE_BG_MIN && blueToGreen <= SMR2020_WHITE_BG_MAX
+    }
+
     //% blockId=apds9960_readcolor block="Color sensor IIC port color HUE(0~360)"
     //% subcategory=Sensor group="IIC Port"
     /**
@@ -2196,6 +2216,7 @@ namespace PlanetX_Basic {
         let r = 0
         let g = 0
         let b = 0
+        let smr2020White = false
         let temp_c = 0
         let temp_r = 0
         let temp_g = 0
@@ -2203,53 +2224,89 @@ namespace PlanetX_Basic {
         let temp = 0
 
         if (color_new_init == false && color_first_init == false) {
+            let addresses = [SMR2016_ADDR, SMR2020_ADDR]
             let i = 0;
             while (i++ < 20) {
-                buf[0] = 0x81
-                buf[1] = 0xCA
-                pins.i2cWriteBuffer(0x43, buf)
-                buf[0] = 0x80
-                buf[1] = 0x17
-                pins.i2cWriteBuffer(0x43, buf)
-                basic.pause(50);
+                for (let addr of addresses) {
+                    buf[0] = 0x81
+                    buf[1] = 0xCA
+                    pins.i2cWriteBuffer(addr, buf)
+                    buf[0] = 0x80
+                    buf[1] = 0x17
+                    pins.i2cWriteBuffer(addr, buf)
+                    basic.pause(50);
 
-                if ((i2cread_color(0x43, 0xA4) + i2cread_color(0x43, 0xA5) * 256) != 0) {
-                    color_new_init = true
+                    if ((i2cread_color(addr, 0xA4) + i2cread_color(addr, 0xA5) * 256) != 0) {
+                        color_smr_addr = addr
+                        color_new_init = true
+                        break;
+                    }
+                }
+                if (color_new_init == true) {
                     break;
                 }
             }
         }
         if (color_new_init == true) {
             basic.pause(100);
-            c = i2cread_color(0x43, 0xA6) + i2cread_color(0x43, 0xA7) * 256;
-            r = i2cread_color(0x43, 0xA0) + i2cread_color(0x43, 0xA1) * 256;
-            g = i2cread_color(0x43, 0xA2) + i2cread_color(0x43, 0xA3) * 256;
-            b = i2cread_color(0x43, 0xA4) + i2cread_color(0x43, 0xA5) * 256;
+            c = i2cread_color(color_smr_addr, 0xA6) + i2cread_color(color_smr_addr, 0xA7) * 256;
+            r = i2cread_color(color_smr_addr, 0xA0) + i2cread_color(color_smr_addr, 0xA1) * 256;
+            g = i2cread_color(color_smr_addr, 0xA2) + i2cread_color(color_smr_addr, 0xA3) * 256;
+            b = i2cread_color(color_smr_addr, 0xA4) + i2cread_color(color_smr_addr, 0xA5) * 256;
+            smr2020White = color_smr_addr == SMR2020_ADDR && isSmr2020White(r, g, b, c)
 
-            r *= 1.3 * 0.47 * 0.83
-            g *= 0.69 * 0.56 * 0.83
-            b *= 0.80 * 0.415 * 0.83
-            c *= 0.3
+            if (color_smr_addr == 0x43) {
+                r *= 1.3 * 0.47 * 0.83
+                g *= 0.69 * 0.56 * 0.83
+                b *= 0.80 * 0.415 * 0.83
+                c *= 0.3
 
-            if (r > b && r > g) {
-                b *= 1.18;
-                g *= 0.95
-            }
+                if (r > b && r > g) {
+                    b *= 1.18;
+                    g *= 0.95
+                }
 
-            temp_c = c
-            temp_r = r
-            temp_g = g
-            temp_b = b
+                temp_c = c
+                temp_r = r
+                temp_g = g
+                temp_b = b
 
-            r = Math.min(r, 4095.9356)
-            g = Math.min(g, 4095.9356)
-            b = Math.min(b, 4095.9356)
-            c = Math.min(c, 4095.9356)
+                r = Math.min(r, 4095.9356)
+                g = Math.min(g, 4095.9356)
+                b = Math.min(b, 4095.9356)
+                c = Math.min(c, 4095.9356)
 
-            if (temp_b < temp_g) {
-                temp = temp_b
-                temp_b = temp_g
-                temp_g = temp
+                if (temp_b < temp_g) {
+                    temp = temp_b
+                    temp_b = temp_g
+                    temp_g = temp
+                }
+            } else {
+                r *= 1.3 * 0.47 * 0.55
+                g *= 0.69 * 0.56 * 0.83
+                b *= 0.80 * 0.415 * 0.68
+                c *= 0.3
+
+                if (r > b && r > g) {
+                    b *= 1.18;
+                    g *= 0.95
+                }
+
+                temp_c = c
+                temp_r = r
+                temp_g = g
+                temp_b = b
+
+                r = Math.min(r, 4095.9356)
+                g = Math.min(g, 4095.9356)
+                b = Math.min(b, 4095.9356)
+                c = Math.min(c, 4095.9356)
+
+                if (temp_b < temp_g) {
+                    temp = temp_b
+                    temp_b = temp_g
+                    temp_g = temp
+                }
             }
         }
         else {
@@ -2268,14 +2325,14 @@ namespace PlanetX_Basic {
             b = i2cread_color(APDS9960_ADDR, APDS9960_BDATAL) + i2cread_color(APDS9960_ADDR, APDS9960_BDATAH) * 256;
         }
 
-        serial.writeNumber(r)
-        serial.writeLine("r")
-        serial.writeNumber(g)
-        serial.writeLine("g")
-        serial.writeNumber(b)
-        serial.writeLine("b")
-        serial.writeNumber(c)
-        serial.writeLine("c")
+        // serial.writeNumber(r)
+        // serial.writeLine("r")
+        // serial.writeNumber(g)
+        // serial.writeLine("g")
+        // serial.writeNumber(b)
+        // serial.writeLine("b")
+        // serial.writeNumber(c)
+        // serial.writeLine("c")
 
         // map to rgb based on clear channel
         let avg = c / 3;
@@ -2284,7 +2341,10 @@ namespace PlanetX_Basic {
         b = b * 255 / avg;
         //let hue = rgb2hue(r, g, b);
         let hue = rgb2hsl(r, g, b)
-        if (color_new_init == true && hue >= 180 && hue <= 201 && temp_c >= 6000 && (temp_b - temp_g) < 1000 || (temp_r > 4096 && temp_g > 4096 && temp_b > 4096)) {
+        // Detect SMR2020 white before relying on hue, which varies across modules.
+        if (smr2020White) {
+            hue = SMR2020_WHITE_HUE
+        } else if (color_new_init == true && hue >= 180 && hue <= 201 && temp_c >= 6000 && (temp_b - temp_g) < 1000 || (temp_r > 4096 && temp_g > 4096 && temp_b > 4096)) {
             temp_c = Math.map(temp_c, 0, 15000, 0, 13000);
             hue = 180 + (13000 - temp_c) / 1000.0;
         }

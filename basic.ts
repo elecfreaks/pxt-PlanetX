@@ -125,7 +125,7 @@ namespace PlanetX_Basic {
         H = (var2 >> 12) / 1024
     }
     ////////////////////////paj7620//////////////////////
-    let gesture_first_init = true
+    let gesturePollingStarted = false
     const initRegisterArray: number[] = [
         0xEF, 0x00, 0x32, 0x29, 0x33, 0x01, 0x34, 0x00, 0x35, 0x01, 0x36, 0x00, 0x37, 0x07, 0x38, 0x17,
         0x39, 0x06, 0x3A, 0x12, 0x3F, 0x00, 0x40, 0x02, 0x41, 0xFF, 0x42, 0x01, 0x46, 0x2D, 0x47, 0x0F,
@@ -2080,9 +2080,11 @@ namespace PlanetX_Basic {
             }
             this.paj7620SelectBank(0);
         }
-        init() {
-            this.paj7620Init();
-            basic.pause(200);
+        init(): boolean {
+            if (!this.paj7620Init()) {
+                return false;
+            }
+            return true;
         }
         read(): number {
             let data = 0, result = 0;
@@ -2134,11 +2136,14 @@ namespace PlanetX_Basic {
      */
     export function onGesture(gesture: GestureType, handler: () => void) {
         control.onEvent(gestureEventId, gesture, handler);
-        if (gesture_first_init) {
-            paj7620.init();
-            gesture_first_init = false
+        if (gesturePollingStarted) {
+            return;
         }
+        gesturePollingStarted = true;
         control.inBackground(() => {
+            while (!paj7620.init()) {
+                basic.pause(200);
+            }
             while (true) {
                 const gesture = paj7620.read();
                 if (gesture != lastGesture) {

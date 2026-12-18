@@ -26,6 +26,8 @@
         "_locales/ko/pxt-PlanetX-jsdoc-strings.json",
         "_locales/fr/pxt-PlanetX-strings.json",
         "_locales/fr/pxt-PlanetX-jsdoc-strings.json",
+        "_locales/cs/pxt-PlanetX-strings.json",
+        "_locales/cs/pxt-PlanetX-jsdoc-strings.json",
         "main.ts",
         "dstemp.ts",
         "dstemp.cpp"
